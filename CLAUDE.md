@@ -12,7 +12,7 @@ by a model-free CPU executor. A deterministic validator decides whether reuse su
   compatibility check, JSON persistence, per-entry success stats.
 - `engine/planner.py` — planner prompt, plan parsing/repair, `HeuristicPlanner` (mock LLM),
   `TOOL_RESULTS` (result fields shown to LLMs; tested against the simulators), `check_grounded` (rejects invented outputs).
-- `engine/llm_clients.py` — unified `LLMClient` for `mock | ollama | openai | anthropic | deepseek | mistral`.
+- `engine/llm_clients.py` — unified `LLMClient` for `mock | ollama | openai | anthropic | deepseek | mistral | openrouter`.
 - `engine/mcp_proxy.py` — multi-server client: Streamable HTTP (live) + in-memory FastMCP (sim/actions),
   SHA-256 disk replay cache in `cache/replay/`.
 - `engine/sim_servers.py` — deterministic in-memory stand-ins for the 6 travel servers.
@@ -21,10 +21,12 @@ by a model-free CPU executor. A deterministic validator decides whether reuse su
 - `engine/latency_model.py` — frozen, seeded tool-latency model (stdlib); `engine/calibrate_latency.py` — the only
   code that contacts real MCP servers, run manually, stores timings only.
 - `engine/datasets.py` — dataset hash, table view, validated copies; `engine/settings.py` — `.env`, precedence,
-  redaction, connection test (both stdlib only).
+  redaction, connection test, and the single `PROVIDERS` list used by the CLI and UI (all stdlib only).
+  OpenRouter is checked through `/api/v1/key` + `/api/v1/models`; no LLM tokens are spent.
 - `app.py` — Streamlit; reads log files, edits dataset copies and settings (invariant 9).
 - `dag_view.py` — Live DAG drawing (pipeline SVG, step graph); pure functions, no Streamlit or engine imports.
 - `docs/ARCHITECTURE.md` — diagrams, design decisions, calibration, real-server findings (for the report).
+- `docs/REPRODUCIBILITY.md` — pinned environment, run identity, `--reset-cache`, reporting checklist.
 - `docs/ABOUT.md` — About tab text (edit here, not in `app.py`); `<!-- RUN_CARD -->` marks where the live
   run card renders. Keep it in sync when policies, perturbations or defaults change.
 
@@ -44,7 +46,7 @@ by a model-free CPU executor. A deterministic validator decides whether reuse su
    format invalidates `cache/replay/`; bump `REPLAY_KEY_VERSION` if you must.
 9. **UI is decoupled.** `app.py` never imports the engine for execution; it reads `logs/*.jsonl`
    and may spawn `batch_runner` as a subprocess. It may import only `runctl`, `datasets`, `settings` and `prices`
-   (stdlib only), and writes only new files in `data/custom/` and, on request from a local browser, `.env`.
+   (no execution imports), and writes only new files in `data/custom/` and, on request from a local browser, `.env`.
    Built-in datasets and existing copies are never overwritten. Logs are append-only JSONL, one object per line;
    the sole exception is user-confirmed `runctl.delete_run`, refused while any run is active.
 10. **Secrets** come only from env / `.env` / the Settings session (passed via the subprocess environment, never
@@ -67,30 +69,37 @@ by a model-free CPU executor. A deterministic validator decides whether reuse su
   on failed validation re-plan only if `remaining_budget ≥ EMA(replan tokens)`; else degrade.
 
 ## Commands
-Run everything inside the `travelenv` venv (git-ignored): `.\travelenv\Scripts\Activate.ps1`, or call
-`travelenv/Scripts/python` directly (`travelenv/bin/python` on macOS/Linux).
+Run everything inside the `aieval` venv (git-ignored): `.\aieval\Scripts\Activate.ps1`, or call
+`aieval/bin/python` directly on macOS/Linux.
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt          # ranges; `requirements.lock` pins the tested versions
 python -m pytest -q tests/                         # full verification suite (offline, sim only)
 python -m engine.batch_runner --provider mock --source sim --label "baseline"  # full offline benchmark
 python -m engine.batch_runner --provider ollama --policies budget_aware,replan --tasks-limit 3
 python -m engine.batch_runner --tasks data/tasks_100.json --provider ollama   # 100 tasks, 1,800 episodes
+python -m engine.batch_runner --provider openrouter --policies replan --tasks-limit 1 --reset-cache
 python -m engine.calibrate_latency collect --calls 10  # LIVE, slow; then `freeze [--replace]`
 python -m engine.local_action_mcp                  # run action server standalone (stdio)
 streamlit run app.py                               # observability UI
 ```
 Run IDs stay `YYYYMMDD-HHMMSS-xxxxxx` (used in file names; never embed model names, which may contain `:`).
 Provider/model/source/label are display metadata only (`run_start.config`, each run record).
-Run control (`engine/runctl.py`, stdlib only; the one engine module `app.py` may import):
+Run control (`engine/runctl.py`, stdlib + `psutil` on POSIX; the one engine module `app.py` may import):
 the CLI runner writes `<logs_dir>/batch_runner.pid` (pid + process creation time) and removes it on
 exit; a second runner on the same logs dir refuses to start. Graceful stop: create `<logs_dir>/STOP`;
 checked only between episodes, logged as `run_end.stopped: true`, then deleted. Force stop kills the
-PID only after verifying its creation time (Windows reuses PIDs).
+PID only after verifying its creation time (Windows reuses PIDs). On POSIX this needs `psutil`: if the
+creation time cannot be verified, the runner refuses to write a PID file and `is_running` returns False
+(fail closed). Re-running the same `--run-id` reuses its plan cache; pass `--reset-cache` for a fresh run.
 `--source`: `sim` (deterministic, default) or `replay` (disk cache only; miss = error). `live` and `auto`
 exist in `MCPProxy` but the CLI refuses them while nothing is mapped (invariant 13).
 
 ## Conventions
 - Python ≥3.11, async via `asyncio`; file I/O always `encoding="utf-8"`.
+- `engine/settings.PROVIDERS` is the only provider list. The UI and CLI must not hard-code another; a test
+  keeps it equal to `llm_clients.CLIENTS`.
+- OpenRouter's default model is a zero-price `:free` variant. Keep its price row at 0 so cost is reported as
+  `0.0`, not unknown; do not use the auto-routing `openrouter/free` for benchmark results.
 - Tests must stay offline: `provider=mock`, `source=sim`, logs in `tmp_path`.
 - Endpoint URLs in `config/servers.json` were checked on 2026-11-25 and serve only the calibration.
 - Calibration is manual and slow: never call live servers from tests, the app or a benchmark run, and never

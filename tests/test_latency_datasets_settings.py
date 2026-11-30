@@ -228,7 +228,9 @@ def test_model_from_env_is_read_after_import(monkeypatch):
 
 def test_secrets_are_redacted_and_missing_keys_reported(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-very-secret")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-very-secret")
     assert settings.redact("bad key sk-very-secret!") == "bad key ***!"
+    assert settings.redact("bad key or-very-secret!") == "bad key ***!"
     ok, text = settings.check_connection("openai", dict.fromkeys(settings.KEYS, ""))
     assert not ok and "not set" in text
 
@@ -247,9 +249,15 @@ def test_dataset_and_settings_tabs_render_without_showing_secrets(tmp_path, monk
     assert "sk-very-secret" not in shown
 
 
+def test_openrouter_model_comes_from_env(monkeypatch):
+    from engine.llm_clients import make_client
+    monkeypatch.setenv("OPENROUTER_MODEL", "nvidia/nemotron-3.5-lightning:free")
+    assert make_client("openrouter").model == "nvidia/nemotron-3.5-lightning:free"
+
+
 def test_deepseek_client_request(monkeypatch):
     import openai
-    from engine.llm_clients import make_client, price
+    from engine.llm_clients import CLIENTS, make_client, price
     seen: dict = {}
 
     class Fake:
@@ -270,6 +278,8 @@ def test_deepseek_client_request(monkeypatch):
     assert seen["extra_body"] == {"thinking": {"type": "disabled"}} and r.total_tokens == 15
     assert price("deepseek", "deepseek-flash", 1_000_000, 0) == 0.3
     assert parse_args(["--provider", "deepseek"]).provider == "deepseek"
+    assert parse_args(["--provider", "openrouter"]).provider == "openrouter"
+    assert set(settings.PROVIDERS) == set(CLIENTS)  # one list, no drift between CLI/UI and clients
     assert {k for g in settings.GROUPS.values() for k in g} == set(settings.KEYS)
 
 

@@ -1,4 +1,5 @@
-"""Unified async LLM wrapper: ``mock`` | ``ollama`` | ``openai`` | ``anthropic`` | ``deepseek`` | ``mistral``.
+"""Unified async LLM wrapper: ``mock`` | ``ollama`` | ``openai`` | ``anthropic`` | ``deepseek`` | ``mistral`` |
+``openrouter``.
 
 All clients return ``LLMResponse`` with token usage, wall latency and estimated cost so the
 benchmark can compare the planning cost of re-planning vs. cache reuse on equal footing.
@@ -219,6 +220,20 @@ class MistralClient(LLMClient):
         return text, *_openai_usage(r.usage)
 
 
+class OpenRouterClient(LLMClient):
+    """OpenAI-compatible. Default model is a zero-price ``:free`` model (daily request limits apply)."""
+    provider = "openrouter"
+
+    async def _raw(self, system: str, user: str) -> tuple:
+        from openai import AsyncOpenAI
+        client = AsyncOpenAI(api_key=os.environ["OPENROUTER_API_KEY"], base_url="https://openrouter.ai/api/v1",
+                             default_headers={"X-Title": "travel-mcp-eval"}, timeout=self.timeout, max_retries=0)
+        r = await client.chat.completions.create(
+            model=self.model, temperature=0, max_tokens=8192, response_format={"type": "json_object"},
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+        return r.choices[0].message.content or "", *_openai_usage(r.usage)
+
+
 class AnthropicClient(LLMClient):
     provider = "anthropic"
 
@@ -234,7 +249,7 @@ class AnthropicClient(LLMClient):
 
 
 CLIENTS = {c.provider: c for c in (MockClient, OllamaClient, OpenAIClient, AnthropicClient,
-                                        DeepSeekClient, MistralClient)}
+                                        DeepSeekClient, MistralClient, OpenRouterClient)}
 
 
 def make_client(provider: str, model: str | None = None) -> LLMClient:

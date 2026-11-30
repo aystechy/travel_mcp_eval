@@ -38,9 +38,11 @@ In each new terminal, run only the activate line. If PowerShell blocks the scrip
 
 ```bash
 python -m pip install -r requirements.txt                     # first time only
+python -m pip install -r requirements.lock                    # or: exact versions used for the saved results
 python -m pytest -q tests/                                    # offline tests
 python -m engine.batch_runner --provider mock --source sim --label "baseline"
-python -m streamlit run app.py                                          # results UI
+python -m engine.batch_runner --provider mock --source sim --tasks-limit 1 --label "smoke"
+python -m streamlit run app.py                                # results UI
 ```
 
 You can also start, stop and delete runs from the UI sidebar.
@@ -53,11 +55,12 @@ active):
 ```bash
 python -m engine.batch_runner --provider ollama --policies budget_aware,replan --tasks-limit 3
 python -m engine.batch_runner --provider anthropic --tasks data/tasks_100.json
+python -m engine.batch_runner --provider openrouter --policies replan --tasks-limit 1 --reset-cache
 ```
 
 | Option | Values |
 |---|---|
-| `--provider` | `mock` (offline heuristic), `ollama`, `openai`, `anthropic`, `deepseek`, `mistral` |
+| `--provider` | `mock` (offline heuristic), `ollama`, `openai`, `anthropic`, `deepseek`, `mistral`, `openrouter` |
 | `--model` | Overrides the provider's default model |
 | `--source` | `sim` (simulators, default) or `replay` (recorded responses only). `live` and `auto` are disabled |
 | `--tasks` | Dataset file; default `data/sample_tasks.json` |
@@ -65,8 +68,28 @@ python -m engine.batch_runner --provider anthropic --tasks data/tasks_100.json
 | `--pace` | Wait out the modelled tool delays in real time (demos, small runs; needs `sim`) |
 | `--tasks-limit` | Run only the first N tasks |
 | `--episode-token-budget` | Default 12000; 0 disables |
+| `--reset-cache` | Delete this `--run-id`'s plan caches first (required to re-run into a used run id) |
 
 Run `python -m engine.batch_runner --help` for all options.
+
+### OpenRouter
+
+OpenRouter is reached through its OpenAI-compatible API (`https://openrouter.ai/api/v1`). Set
+`OPENROUTER_API_KEY` and, optionally, `OPENROUTER_MODEL` in `.env` or the Settings tab. The default is
+`google/gemma-4-31b-it:free` (262K context, JSON mode), which has a zero price in
+`config/llm_prices.csv` and therefore logs `cost_usd: 0.0`.
+
+Free variants are rate-limited (checked 30 November 2026: 50 requests/day without at least 10 credits,
+1,000/day with). One episode can make several calls (an initial plan plus repairs), so a 180-episode run
+will not fit in one day. Use `--tasks-limit` for smoke tests, and `--reset-cache` when re-running the same
+`--run-id`; otherwise the old plan cache is reloaded and the run is not a fresh measurement:
+
+```bash
+python -m engine.batch_runner --provider openrouter --policies replan --tasks-limit 1 \
+  --tasks data/sample_tasks.json --reset-cache --label "openrouter smoke"
+```
+
+Do not use `openrouter/free`: it auto-routes to different models, so results are not reproducible.
 
 ## Datasets
 
@@ -92,12 +115,15 @@ report it separately from measured time. No run contacts a real server. Method a
 | `data/` | `sample_tasks.json` (10 tasks), `tasks_100.json` and its generator, saved copies in `custom/` |
 | `docs/ABOUT.md` | Full description of the experiment (the About tab) |
 | `docs/ARCHITECTURE.md` | Architecture diagrams, design decisions, calibration and real-server findings |
+| `docs/REPRODUCIBILITY.md` | Pinned environment, run identity, plan-cache reset and reporting checklist |
+| `requirements.lock` | Exact versions used for the saved results |
 | `tests/` | Offline test suite |
 | `travelenv/` | Virtual environment (created locally, not committed) |
 | `logs/` | Run output: `runs.jsonl` (one record per episode), `events.jsonl` (trace), `simulated_actions.jsonl` |
 | `cache/` | Plan caches and recorded tool responses |
 
-Design rules for contributors are in `CLAUDE.md`.
+Design rules for contributors are in `CLAUDE.md`. Exact reproduction steps are in
+[docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md).
 
 ## Limitations
 
@@ -110,5 +136,7 @@ Design rules for contributors are in `CLAUDE.md`.
 - Flight and ferry times are not validated, so same-day connections may be unrealistic.
 - The `mock` planner is not an LLM: its token counts are estimates and its latency is near zero.
 - Costs are estimates from `config/llm_prices.csv` (sources and dates in the file); recheck before reporting cost.
+- **OpenRouter free models are rate-limited.** Daily request caps make a full 180-episode run impractical on the
+  free tier; use small runs and report the model, date and provider limits with the results.
 - Bookings, calendar events and emails are simulated; nothing is booked or sent.
 - One seed per run, and the default set has only 10 tasks; use `tasks_100` and several seeds before drawing conclusions.

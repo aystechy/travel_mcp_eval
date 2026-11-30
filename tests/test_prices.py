@@ -20,11 +20,16 @@ HEAD = "provider,model,input,cached_input,cache_write,output,max_prompt_tokens,c
 def test_every_row_is_sourced_and_default_models_are_listed():
     table = load_prices()
     for (provider, _), r in table.items():
+        if provider == "openrouter":  # free variants: listed so cost is 0, not unknown
+            assert (r["model"].endswith(":free") or r["model"] == "openrouter/free")
+            assert r["input"] == 0 and r["output"] == 0
+            assert r["source_url"].startswith("https://") and r["checked_on"]
+            continue
         if provider not in UNBILLED:
             assert r["source_url"].startswith("https://") and r["checked_on"] and r["input"] > 0 and r["output"] > 0
             assert r["cached_input"] is None or r["cached_input"] < r["input"]
             assert r["cache_write"] is None or r["cache_write"] > r["input"]
-    for p in ("openai", "anthropic", "deepseek", "mistral"):
+    for p in ("openai", "anthropic", "deepseek", "mistral", "openrouter"):
         assert find(p, DEFAULTS[f"{p.upper()}_MODEL"])
         assert sum(k[0] == p for k in table) >= 3
 
@@ -38,6 +43,8 @@ def test_price_arithmetic_and_unknown_models():
     assert price("anthropic", "claude-haiku-5-5", 100_000, 0) == 0.01
     assert price("anthropic", "claude-haiku-5-5", 100_001, 0) is None
     assert price("ollama", "anything", 10, 10) == 0.0 and price("mock", "heuristic-v1", 1_000_000, 0) == 3.0
+    assert price("openrouter", "google/gemma-4-31b-it:free", 100_000, 100_000) == 0.0
+    assert price("openrouter", "google/gemma-4-31b-it", 10, 10) is None  # the paid name is a different model
 
 
 @pytest.mark.parametrize("row", ["openai,m,-1,,,1,,,,", "openai,m,x,,,1,,,,", "openai,m,,,,1,,,,", "openai,*,1,,,1,,,,",
@@ -130,6 +137,53 @@ def test_mistral_settings_and_connection_check(monkeypatch, tmp_path):
     at.selectbox(key="set_group").select("mistral").run()
     assert not at.exception and at.text_input(key="set_MISTRAL_MODEL")
     assert any("mistral" in s.options and "mock" in s.options for s in at.selectbox)
+
+
+def test_openrouter_request_and_zero_cost(monkeypatch):
+    seen = {}
+
+    class Fake:
+        def __init__(self, **kw):
+            seen.update(kw)
+            self.chat = NS(completions=NS(create=self.create))
+
+        async def create(self, **kw):
+            seen.update(kw)
+            usage = NS(prompt_tokens=1000, completion_tokens=100, prompt_tokens_details=NS(cached_tokens=250))
+            return NS(usage=usage, choices=[NS(message=NS(content="{}"))])
+    monkeypatch.setattr(openai, "AsyncOpenAI", Fake)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    monkeypatch.setenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+    r = complete("openrouter", None)
+    assert seen["base_url"] == "https://openrouter.ai/api/v1" and seen["api_key"] == "or-key"
+    assert seen["default_headers"] == {"X-Title": "travel-mcp-eval"}
+    assert seen["model"] == "google/gemma-4-31b-it:free" and seen["temperature"] == 0
+    assert seen["max_tokens"] == 8192 and seen["response_format"] == {"type": "json_object"}
+    assert r.text == "{}" and r.total_tokens == 1100 and r.cached_tokens == 250
+    assert r.cost_usd == 0.0 and r.cost_uncached_usd == 0.0
+
+
+def test_openrouter_settings_and_connection(monkeypatch):
+    import io
+
+    from engine import settings
+    seen = []
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.append((request.full_url, request.get_header("Authorization")))
+            if request.full_url.endswith("/key"):
+                return io.BytesIO(b'{"data": {"is_free_tier": true}}')
+            return io.BytesIO(b'{"data": [{"id": "google/gemma-4-31b-it:free"}]}')
+    with monkeypatch.context() as m:
+        m.setattr(settings.urllib.request, "build_opener", lambda *a: Opener())
+        ok, text = settings.check_connection("openrouter", {
+            "OPENROUTER_API_KEY": "k", "OPENROUTER_MODEL": "google/gemma-4-31b-it:free"})
+    assert ok and "free tier" in text
+    assert seen == [("https://openrouter.ai/api/v1/key", "Bearer k"),
+                    ("https://openrouter.ai/api/v1/models", "Bearer k")]
+    ok, text = settings.check_connection("openrouter", dict.fromkeys(settings.KEYS, ""))
+    assert not ok and "OPENROUTER_API_KEY" in text
 
 
 def test_anthropic_prompt_total_includes_cached_tokens(monkeypatch):

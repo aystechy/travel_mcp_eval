@@ -9,4 +9,6 @@ matplotlib>=3.8
 graphviz>=0.20
 openai>=1.40
 anthropic>=0.40
+psutil>=5.9
 pytest>=8.0
+httpx2>=2.16  # the OpenAI SDK's HTTP client; tests classify its errors directly

@@ -1,8 +1,9 @@
-"""Run control for batch_runner: PID file + process identity checks (stdlib only, no engine imports).
+"""Run control for batch_runner: PID file + process identity checks (stdlib + psutil on POSIX, no engine imports).
 
 The runner writes ``<logs_dir>/batch_runner.pid`` on start and removes it on exit. The file stores the
-process creation time so a reused PID (common on Windows) is never mistaken for the runner.
-Graceful stop is the ``STOP`` file; force stop terminates the verified PID.
+process creation time so a reused PID (common on Windows) is never mistaken for the runner. A PID whose
+creation time cannot be verified (POSIX without ``psutil``) is never trusted: no PID file is written and
+``is_running`` returns False. Graceful stop is the ``STOP`` file; force stop terminates the verified PID.
 """
 from __future__ import annotations
 
@@ -18,9 +19,9 @@ STOP_FILE = "STOP"  # touch <logs_dir>/STOP to stop gracefully after the current
 
 
 def process_start_time(pid: int) -> float | None:
-    """Creation time (epoch seconds) of a *running* process, or None if it is not running.
+    """Creation time (epoch seconds) of a *running* process, or None if it is not running or unverifiable.
 
-    On POSIX without psutil the creation time is unknown; returns 0.0 for a live process.
+    On POSIX this needs psutil: without a creation time a live PID cannot be told apart from a reused one.
     """
     if pid <= 0:
         return None
@@ -43,15 +44,11 @@ def process_start_time(pid: int) -> float | None:
         finally:
             k32.CloseHandle(h)
     try:
-        import psutil  # optional
+        import psutil  # required on POSIX; declared in requirements.txt
         p = psutil.Process(pid)
         return None if p.status() == psutil.STATUS_ZOMBIE else p.create_time()
     except ImportError:
-        try:
-            os.kill(pid, 0)  # POSIX only: signal 0 = existence check
-            return 0.0
-        except OSError:
-            return None
+        return None  # unverifiable: fail closed rather than accept any live PID
     except Exception:  # noqa: BLE001 - NoSuchProcess / AccessDenied
         return None
 
@@ -60,7 +57,11 @@ def write_pid_file(logs_dir: str | os.PathLike, run_id: str, argv: list[str] | N
     path = Path(logs_dir) / PID_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     pid = os.getpid()
-    info = {"pid": pid, "created": process_start_time(pid), "run_id": run_id,
+    created = process_start_time(pid)
+    if created is None:
+        raise RuntimeError("cannot verify this process's creation time (install psutil); "
+                           "refusing to write a PID file that could match another process")
+    info = {"pid": pid, "created": created, "run_id": run_id,
             "started_ts": time.time(), "argv": argv or []}
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(info), encoding="utf-8")
@@ -83,15 +84,16 @@ def clear_pid_file(logs_dir: str | os.PathLike, pid: int | None = None) -> None:
 
 
 def is_running(info: dict | None, tolerance_s: float = 2.0) -> bool:
-    """True only if the PID is alive AND is the same process that wrote the file."""
-    if not info or not isinstance(info.get("pid"), int):
+    """True only if the PID is alive AND the stored creation time identifies the same process.
+
+    Missing or unverifiable creation times fail closed, so a stale file can never block a new run.
+    """
+    if not info or not isinstance(info.get("pid"), int) or info["pid"] <= 0:
         return False
-    created = process_start_time(info["pid"])
-    if created is None:
+    created, expected = process_start_time(info["pid"]), info.get("created")
+    if created is None or not isinstance(expected, (int, float)) or expected <= 0:
         return False
-    if info.get("created") and created:  # both known -> verify identity
-        return abs(created - info["created"]) <= tolerance_s
-    return True
+    return abs(created - expected) <= tolerance_s
 
 
 def active_run(logs_dir: str | os.PathLike) -> dict | None:

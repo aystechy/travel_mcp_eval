@@ -29,7 +29,7 @@ from engine.plan_cache import PlanCache
 from engine.plan_executor import ExecutionResult, Plan, commit_actions, execute_plan, validate_itinerary
 from engine import prices
 from engine.runctl import STOP_FILE, active_run, clear_pid_file, write_pid_file
-from engine.settings import load_dotenv, redact
+from engine.settings import PROVIDERS, load_dotenv, redact
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICIES = ("replan", "cache", "budget_aware")
@@ -71,6 +71,7 @@ class RunConfig:
     pace: bool = False  # wait out the modelled delay of every tool call (demos, small checks)
     commit: bool = True
     reset_logs: bool = False
+    reset_cache: bool = False  # delete this run_id's plan caches first (a reused run_id must not reload old plans)
     label: str = ""  # free-text run description shown in the UI
     run_id: str = field(default_factory=lambda: time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6])
 
@@ -126,7 +127,10 @@ class PolicyRunner:
         self.latency, self.dataset = latency, dataset or {}
         self.cfg, self.policy, self.proxy, self.client = cfg, policy, proxy, client
         self.catalog, self.fp, self.events, self.runs = catalog, fingerprint, events, runs
-        self.cache = PlanCache(Path(cfg.cache_dir) / f"plan_cache_{cfg.run_id}_{policy}.json")
+        cache_path = Path(cfg.cache_dir) / f"plan_cache_{cfg.run_id}_{policy}.json"
+        if cfg.reset_cache:
+            cache_path.unlink(missing_ok=True)
+        self.cache = PlanCache(cache_path)
         self.run_tokens = 0
         self.ema_replan_tokens: float | None = None
 
@@ -449,7 +453,7 @@ def parse_args(argv: list[str] | None = None) -> RunConfig:
     ap.add_argument("--tasks", default=RunConfig.tasks_path)
     ap.add_argument("--policies", default=",".join(POLICIES))
     ap.add_argument("--perturbations", default=",".join(KINDS))
-    ap.add_argument("--provider", default="mock", choices=["mock", "ollama", "openai", "anthropic", "deepseek", "mistral"])
+    ap.add_argument("--provider", default="mock", choices=PROVIDERS)
     ap.add_argument("--model", default=None)
     ap.add_argument("--source", default="sim", choices=["sim", "live", "replay", "auto"])
     ap.add_argument("--seed", type=int, default=7)
@@ -462,6 +466,8 @@ def parse_args(argv: list[str] | None = None) -> RunConfig:
     ap.add_argument("--cache-dir", default=RunConfig.cache_dir)
     ap.add_argument("--no-commit", action="store_true", help="skip the action commit phase")
     ap.add_argument("--reset-logs", action="store_true")
+    ap.add_argument("--reset-cache", action="store_true",
+                    help="delete this run_id's plan caches before starting (required to re-run into a used run_id)")
     ap.add_argument("--run-id", default=None)
     ap.add_argument("--label", default="", help="short free-text description of this run")
     ap.add_argument("--latency-profile", default=None, help="frozen latency profile (default: config/latency_profile.json)")
@@ -484,7 +490,7 @@ def parse_args(argv: list[str] | None = None) -> RunConfig:
                     max_repairs=a.max_repairs, tasks_limit=a.tasks_limit,
                     task_ids=tuple(t for t in a.task_ids.split(",") if t), logs_dir=a.logs_dir,
                     cache_dir=a.cache_dir, commit=not a.no_commit, reset_logs=a.reset_logs,
-                    latency_profile=a.latency_profile, pace=a.pace,
+                    reset_cache=a.reset_cache, latency_profile=a.latency_profile, pace=a.pace,
                     label=" ".join(a.label.split())[:80])
     if a.run_id:
         cfg.run_id = a.run_id
@@ -499,7 +505,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Another run is active (PID {other['pid']}, run_id {other.get('run_id')}) on {cfg.logs_dir}. "
               f"Stop it first (touch {Path(cfg.logs_dir) / STOP_FILE}).", file=sys.stderr)
         return 2
-    write_pid_file(cfg.logs_dir, cfg.run_id, sys.argv)
+    try:
+        write_pid_file(cfg.logs_dir, cfg.run_id, sys.argv)
+    except RuntimeError as e:
+        print(f"Cannot start: {e}", file=sys.stderr)
+        return 4
     try:
         print(f"run_id={cfg.run_id} pid={os.getpid()} provider={cfg.provider} source={cfg.source} "
               f"policies={cfg.policies}", flush=True)

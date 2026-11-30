@@ -70,3 +70,14 @@ mistral,zai-glm-5,1.4,0.14,,4.4,,Standard tier; alias: the provider may repoint 
 mistral,zai-glm-latest,1.4,0.14,,4.4,,Standard tier; alias: the provider may repoint it,https://docs.mistral.ai/models/model-cards/zai-glm-5-3,2026-11-25
 mistral,zai-glm-5-3-flash,0.15,0.03,,0.5,,Standard tier,https://docs.mistral.ai/inference/pricing,2026-11-25
 mistral,deepseek-v4-1-flash-1017,0.3,0.007,,1.2,,Standard tier,https://docs.mistral.ai/inference/pricing,2026-11-25
+openrouter,baidu/ernie-5.5-flash-preview:free,0,,,0,1024000,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,google/gemma-4-26b-a4b-it:free,0,,,0,262144,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,google/gemma-4-31b-it:free,0,,,0,262144,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,liquid/lfm-3-1.7b:free,0,,,0,262144,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,0,,,0,256000,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,nvidia/nemotron-3-ultra-550b-a55b:free,0,,,0,1000000,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,nvidia/nemotron-3.5-lightning:free,0,,,0,1000000,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,nvidia/nemotron-3.5-super-vl:free,0,,,0,1000000,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,openrouter/free,0,,,0,200000,Vendor-neutral router; non-reproducible (do not use for benchmark runs),https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,particle-ai/particle-1:free,0,,,0,1048576,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,recursive/flint-v1.0:free,0,,,0,262144,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30

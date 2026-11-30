@@ -374,6 +374,34 @@ def test_pid_file_identity_and_stale_cleanup(tmp_path):
     assert not (tmp_path / PID_FILE).exists()
 
 
+def test_unverified_pid_identity_fails_closed(tmp_path, monkeypatch):
+    import os
+    from engine import runctl
+
+    monkeypatch.setattr(runctl, "process_start_time", lambda pid: None)
+    with pytest.raises(RuntimeError, match="creation time"):
+        runctl.write_pid_file(tmp_path, "r")
+    assert not (tmp_path / runctl.PID_FILE).exists()
+
+    (tmp_path / runctl.PID_FILE).write_text(json.dumps({"pid": os.getpid(), "created": 0.0, "run_id": "x"}),
+                                            encoding="utf-8")
+    assert runctl.active_run(tmp_path) is None and not (tmp_path / runctl.PID_FILE).exists()
+    (tmp_path / runctl.PID_FILE).write_text(json.dumps({"pid": os.getpid(), "run_id": "x"}), encoding="utf-8")
+    assert runctl.active_run(tmp_path) is None and not (tmp_path / runctl.PID_FILE).exists()
+
+
+def test_reset_cache_discards_a_reused_run_id_cache(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    stale = cache / "plan_cache_reset-run_cache.json"
+    stale.write_text(json.dumps({"entries": [{"stale": True}]}), encoding="utf-8")
+    records = run(run_benchmark(_cfg(tmp_path, run_id="reset-run", policies=("cache",), task_ids=("T01",),
+                                        perturbations=("P0",), reset_cache=True)))
+    assert records[0]["cache_status"] == "miss" and records[0]["success"]
+    entries = json.loads(stale.read_text(encoding="utf-8"))["entries"]
+    assert entries and "stale" not in entries[0]
+
+
 def test_delete_run_removes_only_that_run(tmp_path):
     from engine.runctl import PID_FILE, RunActiveError, delete_run, write_pid_file
 
@@ -406,6 +434,7 @@ def test_run_label_recorded_and_normalised(tmp_path):
 
     cfg = parse_args(["--label", "  qwen 7b,\n tight   budget  " + "x" * 100, "--logs-dir", str(tmp_path)])
     assert cfg.label.startswith("qwen 7b, tight budget x") and len(cfg.label) == 80
+    assert parse_args(["--reset-cache"]).reset_cache and not parse_args([]).reset_cache
     records = run(run_benchmark(_cfg(tmp_path, label="my label", policies=("cache",), task_ids=("T01",),
                                      perturbations=("P0",))))
     assert records[0]["label"] == "my label"
@@ -449,7 +478,7 @@ def test_about_tab_renders_and_reproduce_command_round_trips(tmp_path):
     from engine.batch_runner import parse_args
 
     run(run_benchmark(_cfg(tmp_path, run_id="about-run", policies=("cache",), task_ids=("T01",),
-                           perturbations=("P0", "P1"), label='say "hi"', seed=11)))
+                           perturbations=("P0", "P1"), label='say "hi"', seed=11, reset_cache=True)))
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
     at.session_state["logs_dir"] = str(tmp_path / "logs")
     at.run()
@@ -461,7 +490,7 @@ def test_about_tab_renders_and_reproduce_command_round_trips(tmp_path):
     cfg = parse_args(argv)
     assert (cfg.provider, cfg.source, cfg.seed, cfg.policies, cfg.perturbations, cfg.task_ids) == \
         ("mock", "sim", 11, ("cache",), ("P0", "P1"), ("T01",))
-    assert cfg.label == "say 'hi'" and cfg.episode_token_budget == 12000
+    assert cfg.label == "say 'hi'" and cfg.episode_token_budget == 12000 and cfg.reset_cache
 
 
 def test_tasks_100_dataset_is_feasible_and_reproducible():

@@ -323,7 +323,7 @@ with st.sidebar.expander("Launch benchmark run", expanded=not run_ids):
         ds_name, ds_path, ds_data = active_dataset()
         n_tasks = len(ds_data["tasks"])
         st.caption(f"Dataset: `{ds_name}` ({n_tasks} tasks). Change it in the Dataset tab.")
-        provider = st.selectbox("Provider", ["mock", "ollama", "openai", "anthropic", "deepseek", "mistral"])
+        provider = st.selectbox("Provider", settings.PROVIDERS)
         if provider != "mock":
             conf = settings.effective(st.session_state.get("session_settings"))
             key_name = f"{provider.upper()}_API_KEY"
@@ -968,6 +968,8 @@ def reproduce_command(cfg: dict) -> str:
         parts.append(f"--tasks-limit {cfg['tasks_limit']}")
     if cfg.get("pace"):
         parts.append("--pace")
+    if cfg.get("reset_cache"):
+        parts.append("--reset-cache")
     if not cfg.get("commit", True):
         parts.append("--no-commit")
     if cfg.get("label"):

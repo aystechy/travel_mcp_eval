@@ -21,7 +21,7 @@ flowchart TB
         PT["Perturbations P0-P5"]
         PO["Policy: replan, cache,<br/>budget_aware"]
         PC[("Plan cache<br/>per policy")]
-        LLM["LLM planner: mock,<br/>Ollama, OpenAI,<br/>Anthropic, DeepSeek,<br/>Mistral"]
+        LLM["LLM planner: mock,<br/>Ollama, OpenAI,<br/>Anthropic, DeepSeek,<br/>Mistral, OpenRouter"]
         EX["Model-free executor<br/>(plan DAG)"]
         VA["Deterministic validator"]
         AC["Commit actions<br/>(simulated)"]
@@ -245,11 +245,13 @@ comparing them.
 ## 6c. Cost estimates
 
 `config/llm_prices.csv` lists prices read from the providers' pages on 25 November 2026, with the source of each row.
-Cost = uncached input + cached input + cache writes + output tokens, each at its own price, using the token counts the
-provider reports. Thinking tokens are part of output. Each run logs its price row and the file's hash, so later edits
-never change old results. `cost_uncached_usd` is the same cost without prompt-cache discounts: compare policies on it,
-because later policies may benefit from prompts cached by earlier ones. An unlisted model, or a prompt longer than the
-listed tier, has no cost. The `mock` price is a fixed reference; DeepSeek uses the peak price (off-peak is half).
+OpenRouter's free variants were checked on 30 November 2026 and are listed at 0 input/output so a free run reports
+`cost_usd: 0.0` rather than an unknown price. Cost = uncached input + cached input + cache writes + output tokens,
+each at its own price, using the token counts the provider reports. Thinking tokens are part of output. Each run logs
+its price row and the file's hash, so later edits never change old results. `cost_uncached_usd` is the same cost
+without prompt-cache discounts: compare policies on it, because later policies may benefit from prompts cached by
+earlier ones. An unlisted model, or a prompt longer than the listed tier, has no cost. The `mock` price is a fixed
+reference; DeepSeek uses the peak price (off-peak is half).
 
 Mistral Small runs with thinking off. Mistral Large 4 and GLM cannot switch it off, so they run at `low`.
 
@@ -267,16 +269,23 @@ Mistral Small runs with thinking off. Mistral Large 4 and GLM cannot switch it o
 - **Latency is modelled** and partly assumed (experiences, weather). Latency claims need a real LLM: the `mock`
   planner takes under a millisecond.
 - **Token and cost figures** for `mock` are estimates. Others use `config/llm_prices.csv`.
+- **OpenRouter free models are rate-limited.** As checked on 30 November 2026 the free tier allows 50 requests a day
+  without at least 10 credits (1,000 with). A full run makes several calls per episode, so use small runs and
+  report the provider limits and date.
 
 ## 8. Reproducing the setup
 
 ```bash
 python -m engine.batch_runner --provider mock --source sim                       # 10 tasks, 180 episodes
 python -m engine.batch_runner --provider ollama --tasks data/tasks_100.json      # 100 tasks, 1,800 episodes
+python -m engine.batch_runner --provider openrouter --policies replan --tasks-limit 1 --reset-cache  # smoke
 python data/build_tasks_100.py                                                   # regenerate the 100 tasks
 python -m engine.calibrate_latency collect --calls 10                            # live; repeat at other times
 python -m engine.calibrate_latency freeze --replace                              # new calibration version
 ```
+
+`--reset-cache` matters when a run reuses `--run-id`: without it the plan cache from the earlier run is reloaded.
+Pinned versions, run identity and the reporting checklist are in [REPRODUCIBILITY.md](REPRODUCIBILITY.md).
 
 Report with each result: run ID, provider and model, dataset name and hash, seed, `latency_profile_id`, and the tool
 data source. The About tab shows all of these for the selected run.

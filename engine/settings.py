@@ -12,16 +12,22 @@ import urllib.request
 from pathlib import Path
 
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
-SECRETS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY", "MAPBOX_ACCESS_TOKEN")
-PLAIN = ("OLLAMA_HOST", "OLLAMA_MODEL", "OPENAI_MODEL", "ANTHROPIC_MODEL", "DEEPSEEK_MODEL", "MISTRAL_MODEL")
+SECRETS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY",
+           "OPENROUTER_API_KEY", "MAPBOX_ACCESS_TOKEN")
+PLAIN = ("OLLAMA_HOST", "OLLAMA_MODEL", "OPENAI_MODEL", "ANTHROPIC_MODEL", "DEEPSEEK_MODEL", "MISTRAL_MODEL",
+         "OPENROUTER_MODEL")
+# Providers in CLI/UI order; LLM clients must cover exactly this set (tested).
+PROVIDERS = ("mock", "ollama", "openai", "anthropic", "deepseek", "mistral", "openrouter")
 GROUPS = {"openai": ("OPENAI_API_KEY", "OPENAI_MODEL"), "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"),
           "deepseek": ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"),
-          "mistral": ("MISTRAL_API_KEY", "MISTRAL_MODEL"), "ollama": ("OLLAMA_HOST", "OLLAMA_MODEL"),
-          "mapbox": ("MAPBOX_ACCESS_TOKEN",)}
+          "mistral": ("MISTRAL_API_KEY", "MISTRAL_MODEL"),
+          "openrouter": ("OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
+          "ollama": ("OLLAMA_HOST", "OLLAMA_MODEL"), "mapbox": ("MAPBOX_ACCESS_TOKEN",)}
 KEYS = SECRETS + PLAIN
 DEFAULTS = {"OLLAMA_HOST": "http://localhost:11434", "OLLAMA_MODEL": "qwen2.5:7b-instruct-q4_K_M",
             "OPENAI_MODEL": "gpt-4o-mini", "ANTHROPIC_MODEL": "claude-sonnet-5-5",
-            "DEEPSEEK_MODEL": "deepseek-flash", "MISTRAL_MODEL": "mistral-small-2603"}
+            "DEEPSEEK_MODEL": "deepseek-flash", "MISTRAL_MODEL": "mistral-small-2603",
+            "OPENROUTER_MODEL": "google/gemma-4-31b-it:free"}
 
 
 def read_env_file(path: Path = ENV_PATH) -> dict[str, str]:
@@ -94,6 +100,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _get_json(opener, url: str, headers: dict[str, str], timeout: float) -> dict:
+    with opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+        return json.loads(r.read(5_000_000))
+
+
 def check_connection(name: str, values: dict[str, str], timeout: float = 10.0) -> tuple[bool, str]:
     """Cheap authenticated request (model list or token check). Uses no LLM tokens."""
     need = next((k for k in GROUPS[name] if k in SECRETS), None)
@@ -110,6 +121,8 @@ def check_connection(name: str, values: dict[str, str], timeout: float = 10.0) -
         url, headers = "https://api.deepseek.com/models", {"Authorization": f"Bearer {values['DEEPSEEK_API_KEY']}"}
     elif name == "mistral":
         url, headers = "https://api.mistral.ai/v1/models", {"Authorization": f"Bearer {values['MISTRAL_API_KEY']}"}
+    elif name == "openrouter":
+        url, headers = "https://openrouter.ai/api/v1/key", {"Authorization": f"Bearer {values['OPENROUTER_API_KEY']}"}
     elif name == "anthropic":
         url = "https://api.anthropic.com/v1/models?limit=1000"
         headers = {"x-api-key": values["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01"}
@@ -117,10 +130,14 @@ def check_connection(name: str, values: dict[str, str], timeout: float = 10.0) -
         url = f"https://api.mapbox.com/tokens/v2?access_token={values['MAPBOX_ACCESS_TOKEN']}"
     else:
         raise ValueError(name)
+    note = ""
     try:
         opener = urllib.request.build_opener(_NoRedirect)
-        with opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
-            data = json.loads(r.read(5_000_000))
+        data = _get_json(opener, url, headers, timeout)
+        if name == "openrouter":
+            # /key validates the key and reports the tier; the model list confirms the chosen model.
+            note = " (free tier)" if (data.get("data") or {}).get("is_free_tier") else ""
+            data = _get_json(opener, "https://openrouter.ai/api/v1/models", headers, timeout)
     except urllib.error.HTTPError as e:
         return False, f"HTTP {e.code}" + (" (key rejected)" if e.code in (401, 403) else "")
     except Exception as e:  # noqa: BLE001 - never echo the exception text: it can contain the URL
@@ -132,5 +149,5 @@ def check_connection(name: str, values: dict[str, str], timeout: float = 10.0) -
     models = [m.get("name") for m in data.get("models", [])] if name == "ollama" else \
         [m.get("id") for m in data.get("data", [])]
     if model in models or f"{model}:latest" in models:
-        return True, f"connected; model `{model}` is available"
-    return False, f"connected, but model `{model}` is not in the provider's list"
+        return True, f"connected{note}; model `{model}` is available"
+    return False, f"connected{note}, but model `{model}` is not in the provider's list"
