@@ -17,40 +17,68 @@ constraints). The default run is 10 tasks x 6 variants x 3 policies = 180 episod
 
 ## Quick start
 
-Requires Python 3.11+. No API keys are needed for the offline run.
+Requires **Python 3.11+**. No API keys are needed to run the offline benchmark.
 
-The project runs in a virtual environment named `travelenv`. Create and activate it once:
+### 1. Create and activate a virtual environment
 
+Choose any name you like for your virtual environment (the examples below use `myenv`; `travelenv/` and `aieval/` are already ignored in `.gitignore`).
+
+**macOS / Linux:**
+```bash
+python3 -m venv myenv
+source myenv/bin/activate
+```
+
+**Windows (PowerShell):**
 ```powershell
-# Windows (PowerShell)
-python -m venv travelenv
-.\travelenv\Scripts\Activate.ps1
+python -m venv myenv
+.\myenv\Scripts\Activate.ps1
 ```
+> If PowerShell blocks activation, run `Set-ExecutionPolicy -Scope Process RemoteSigned` first.
+
+You only create the environment once. Whenever you open a new terminal, just run the **activate** line.
+
+### 2. Install dependencies
+
+With your virtual environment active, install **one** of the following:
 
 ```bash
-# macOS / Linux
-python3 -m venv travelenv
-source travelenv/bin/activate
+# Standard setup (recommended for development)
+python -m pip install -r requirements.txt
+
+# Or: exact pinned versions used for the saved results
+python -m pip install -r requirements.lock
 ```
 
-In each new terminal, run only the activate line. If PowerShell blocks the script, first run
-`Set-ExecutionPolicy -Scope Process RemoteSigned`. With `travelenv` active:
+### 3. Verify and run offline
+
+Run the offline test suite to confirm everything is set up properly:
 
 ```bash
-python -m pip install -r requirements.txt                     # first time only
-python -m pip install -r requirements.lock                    # or: exact versions used for the saved results
-python -m pytest -q tests/                                    # offline tests
-python -m engine.batch_runner --provider mock --source sim --label "baseline"
+python -m pytest -q tests/
+```
+
+Then run a fast smoke test (1 task = 18 episodes) or the full offline baseline (10 tasks = 180 episodes):
+
+```bash
+# Quick smoke test
 python -m engine.batch_runner --provider mock --source sim --tasks-limit 1 --label "smoke"
-python -m streamlit run app.py                                # results UI
+
+# Full default baseline
+python -m engine.batch_runner --provider mock --source sim --label "baseline"
 ```
 
-You can also start, stop and delete runs from the UI sidebar.
+### 4. Launch the UI
+
+```bash
+python -m streamlit run app.py
+```
+
+From the UI sidebar, you can also **start, stop, and delete runs** without needing CLI commands.
 
 ## Real LLMs
 
-Enter keys and model names in the **Settings** tab, or copy `.env.example` to `.env`, then (with `travelenv`
-active):
+Enter keys and model names in the **Settings** tab, or copy `.env.example` to `.env`, then (with your virtual environment active):
 
 ```bash
 python -m engine.batch_runner --provider ollama --policies budget_aware,replan --tasks-limit 3
