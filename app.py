@@ -478,7 +478,9 @@ def live_run_header(run_id: str | None, run_events: list[dict]) -> None:
         return
     start = next((e for e in run_events if e.get("type") == "run_start"), None)
     cfg = (start or {}).get("config") or {}
-    rec = runs_df[runs_df["run_id"] == run_id].iloc[0] if (not runs_df.empty and run_id in RUN_LABELS) else {}
+    # a run that has just started can be in RUN_LABELS (from its events) before it has any record rows
+    match = runs_df[runs_df["run_id"] == run_id] if not runs_df.empty else runs_df
+    rec = match.iloc[0] if not match.empty else {}
     llm = next((e for e in run_events if e.get("type") == "llm_call_start"), {})
     provider = cfg.get("provider") or rec.get("provider", "?")
     model = cfg.get("model") or llm.get("model") or rec.get("model")
