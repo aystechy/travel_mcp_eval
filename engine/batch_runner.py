@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from engine.datasets import content_hash
+from engine.feasibility import check_feasibility
 from engine.latency_model import DEFAULT_PROFILE, LatencyModel, load_profile
 from engine.llm_clients import LLMClient, make_client, plan_with_llm
 from engine.mcp_proxy import MCPProxy, catalog_fingerprint, live_is_configured
@@ -153,7 +154,7 @@ class PolicyRunner:
         self.ema_replan_tokens = tokens if self.ema_replan_tokens is None else 0.7 * self.ema_replan_tokens + 0.3 * tokens
 
     # ------------------------------------------------------------------ episode
-    async def run_episode(self, task: dict) -> dict:
+    async def run_episode(self, task: dict, feasibility: dict | None = None) -> dict:
         episode_id = uuid.uuid4().hex[:10]
         pert = (task.get("perturbation") or {}).get("kind", "P0")
         base = {"run_id": self.cfg.run_id, "episode_id": episode_id, "task_id": task["id"],
@@ -348,6 +349,8 @@ class PolicyRunner:
                           "exec_ms": a.exec_ms if a.result else None,
                           "modelled_tool_ms": modelled[i] if modelled is not None else None}
                          for i, a in enumerate(attempts)],
+            # Oracle label (reporting only): could any itinerary from these tool results pass validation?
+            **(feasibility or {"feasible": None, "min_feasible_cost": None, "infeasible_reasons": []}),
             "budget": task["budget"], "total_cost": (out or {}).get("total_cost"),
             "recomputed_total": final.recomputed_total if final else None,
             "actions": [{"tool": r["tool"], "confirmation": (r["result"] or {}).get("confirmation")
@@ -399,6 +402,15 @@ async def run_benchmark(cfg: RunConfig, client: LLMClient | None = None, progres
         events.append({"ts": time.time(), "run_id": cfg.run_id, "type": "warm_up", "error": warm_error,
                        "latency_ms": round((time.perf_counter() - t0) * 1000, 3)})
         fp = catalog_fingerprint(catalog)
+        # Feasibility labels: one oracle check per perturbed task, on a separate proxy that records nothing,
+        # so it never touches episode timing, tool counts or the replay cache.
+        oracle: dict[str, dict] = {}
+        async with MCPProxy(cfg.config_path, source=cfg.source, record=False,
+                            replay_dir=cfg.replay_dir or Path(cfg.cache_dir) / "replay") as oracle_proxy:
+            for task in tasks:
+                for kind in cfg.perturbations:
+                    oracle[f"{task['id']}-{kind}"] = await check_feasibility(
+                        perturb(task, kind, cfg.seed, data["cities"]), oracle_proxy.call)
         for policy in cfg.policies:
             runner = PolicyRunner(cfg, policy, proxy, client, catalog, fp, events, runs, latency, dataset)
             for task in tasks:
@@ -406,7 +418,8 @@ async def run_benchmark(cfg: RunConfig, client: LLMClient | None = None, progres
                     if stop_file.exists():  # graceful stop: checked only between episodes
                         stopped, stop_reason = True, "requested"
                         break
-                    rec = await runner.run_episode(perturb(task, kind, cfg.seed, data["cities"]))
+                    rec = await runner.run_episode(perturb(task, kind, cfg.seed, data["cities"]),
+                                                   oracle[f"{task['id']}-{kind}"])
                     records.append(rec)
                     if progress:
                         print(f"[{policy:12s}] {rec['task_id']:8s} {rec['cache_status']:6s} "
@@ -445,7 +458,13 @@ def summarize(records: list[dict]) -> str:
                                  mean_tokens=("total_tokens", "mean"), llm_calls=("llm_calls", "sum"),
                                  cost_usd=("cost_usd", lambda s: s.sum(skipna=False)), mean_latency_ms=("latency_ms", "mean"))
     p = df.pivot_table(index="policy", columns="perturbation", values="success", aggfunc="mean")
-    return note + g.round(3).to_string() + "\n\nSuccess rate by perturbation:\n" + p.round(2).to_string()
+    text = note + g.round(3).to_string() + "\n\nSuccess rate by perturbation:\n" + p.round(2).to_string()
+    if "feasible" in df:
+        feas = df["feasible"].map({True: "feasible", False: "infeasible"}).fillna("unknown")
+        f = df.assign(feasibility=feas).pivot_table(index="policy", columns="feasibility", values="success",
+                                                    aggfunc=["mean", "size"])
+        text += "\n\nSuccess by oracle feasibility (mean = success rate, size = episodes):\n" + f.round(2).to_string()
+    return text
 
 
 def parse_args(argv: list[str] | None = None) -> RunConfig:
