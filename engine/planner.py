@@ -32,7 +32,13 @@ VALUES (in args, vars, output, action args)
   "steps.flights_out.offers[?stops <= ${task.constraints.max_stops}] | sort_by(@, &price) | [0]"
 - Strings may interpolate: "Trip to {{ task.destination.city }}".
 - compute expr: numbers, + - * / // %, comparisons, and/or, x if c else y, and functions
-  min max abs round sum len ceil floor days_between(a,b) safe_div(a,b,default) coalesce(a,b,...).
+  min max abs round sum len ceil floor days_between(later,earlier) safe_div(a,b,default) coalesce(a,b,...).
+- compute expr may use ONLY plain names defined in its "vars" (no dots, no steps./task. paths):
+  put each lookup in vars, e.g. "expr":"a + b","vars":{"a":{"$jp":"steps.x.price"},"b":{"$jp":"steps.y.price"}}.
+- days_between(later, earlier) = later - earlier in days: nights = days_between(return_date, depart_date).
+- sort_by fails on null values. hotel.price_per_night can be null: sort hotels by total_price (never null).
+  To drop nulls use a filter expression, e.g. steps.hotels.hotels[?price_per_night != null];
+  JMESPath has no filter() function.
 
 REQUIRED OUTPUT KEYS
 flight_out, flight_back (offer objects), hotel (hotel object), total_cost (number), nights, currency,
@@ -109,6 +115,24 @@ def planner_task_view(task: dict) -> dict:
     return {k: v for k, v in task.items() if k not in ("perturbation", "base_id")}
 
 
+# Known violation text -> a plain fix, appended once to the repair prompt. They restate SYSTEM_PROMPT rules
+# (no task data, no answers), so they help the model read an error, not solve the task.
+REPAIR_HINTS = [
+    ("node Attribute not allowed",
+     "compute expr used a dotted path; use only plain names from vars, each bound to {\"$jp\":\"...\"}."),
+    ("plan says -",
+     "a negative total usually means days_between arguments are reversed: days_between(return_date, depart_date)."),
+    ("invalid type for value: None",
+     "sort_by met a null value: sort hotels by total_price (never null), not price_per_night."),
+    ("Unknown function: filter()",
+     "JMESPath has no filter(); use a filter expression such as list[?price_per_night != null]."),
+]
+
+
+def repair_hints(feedback: list[str]) -> list[str]:
+    return [hint for needle, hint in REPAIR_HINTS if any(needle in f for f in feedback)]
+
+
 def build_user_prompt(task: dict, catalog: dict, feedback: list[str] | None = None,
                       previous: str | None = None) -> str:
     parts = ["TOOLS (server -> tool -> args; ? = optional):",
@@ -118,6 +142,8 @@ def build_user_prompt(task: dict, catalog: dict, feedback: list[str] | None = No
         parts += ["YOUR PREVIOUS PLAN:", previous]
     if feedback:
         parts += ["PREVIOUS PLAN FAILED VALIDATION. Fix these violations:", "\n".join(f"- {f}" for f in feedback)]
+        if hints := repair_hints(feedback):
+            parts += ["HOW TO FIX:", "\n".join(f"- {h}" for h in hints)]
     parts.append("Return the plan JSON now.")
     return "\n".join(parts)
 

@@ -10,7 +10,7 @@ from engine.batch_runner import RunConfig, run_benchmark
 from engine.llm_clients import LLMClient, MockClient, plan_with_llm
 from engine.mcp_proxy import MCPProxy
 from engine.perturbations import load_dataset
-from engine.plan_executor import Plan, execute_plan, validate_itinerary
+from engine.plan_executor import Plan, execute_plan, safe_eval, validate_itinerary
 from engine.planner import (EXAMPLE_PLAN, SYSTEM_PROMPT, TOOL_RESULTS, PlanParseError, build_user_prompt,
                             extract_task_from_prompt, heuristic_plan, parse_plan)
 
@@ -83,6 +83,31 @@ def test_repair_prompt_shows_the_failed_plan_and_keeps_the_task_readable():
     prompt = build_user_prompt(TASK, {}, ["over_budget: 2 > 1"], previous)
     assert previous in prompt and "over_budget" in prompt
     assert extract_task_from_prompt(prompt)["id"] == TASK["id"]
+
+
+def test_repair_prompt_explains_known_errors_once():
+    feedback = ["execution_error: step total failed: SafeEvalError: node Attribute not allowed",
+                "execution_error: step x failed: SafeEvalError: node Attribute not allowed",
+                "total_mismatch: plan says -396.69, recomputed 2910.51"]
+    prompt = build_user_prompt(TASK, {}, feedback)
+    assert "HOW TO FIX:" in prompt
+    assert prompt.count("plain names from vars") == 1
+    assert "days_between(return_date, depart_date)" in prompt
+    assert "HOW TO FIX:" not in build_user_prompt(TASK, {}, ["over_budget: 2 > 1"])
+    assert "JMESPath has no filter()" in build_user_prompt(
+        TASK, {}, ["execution_error: step hotel failed: UnknownFunctionError: Unknown function: filter()"])
+
+
+def test_documented_hotel_filter_and_sort_run_on_sim_results():
+    hotels = {"hotels": [{"price_per_night": None, "total_price": 300}, {"price_per_night": 90, "total_price": 270}]}
+    import jmespath
+    assert jmespath.search("hotels[?price_per_night != null] | sort_by(@, &price_per_night) | [0]", hotels)["total_price"] == 270
+    assert jmespath.search("sort_by(hotels, &total_price) | [0]", hotels)["total_price"] == 270
+
+
+def test_documented_days_between_order_gives_positive_nights():
+    assert "days_between(later,earlier)" in SYSTEM_PROMPT
+    assert safe_eval("days_between(r, d)", {"r": TASK["return_date"], "d": TASK["depart_date"]}) > 0
 
 
 class FailingClient(LLMClient):
