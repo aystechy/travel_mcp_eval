@@ -131,5 +131,6 @@ model names and API keys.
   failed calls count as \$0. A model without a listed price shows a dash.
 - **Small sample.** 10 tasks by default and one seed per run, so no confidence intervals. Repeat with several
   seeds before drawing strong conclusions.
-- **Some failures are genuinely infeasible** (no direct flight exists, or the budget is too low even
-  for a fresh plan). They lower every policy equally.
+- **Some tasks are genuinely infeasible** (no flight meets the constraints, or the budget is below the
+  cheapest valid trip). A model-free oracle labels each episode (`feasible`, `min_feasible_cost`) by
+  judging the cheapest itinerary with the same validator; report success on feasible tasks separately.
