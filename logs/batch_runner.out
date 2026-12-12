@@ -1,0 +1,22 @@
+run_id=20261212-173003-1bc6f6 pid=31104 provider=openrouter source=sim policies=('replan',)
+[replan      ] T01-P0   bypass OK  tok= 7088 replan > repair
+[replan      ] T02-P0   bypass OK  tok= 3376 replan
+[replan      ] T03-P0   bypass OK  tok= 2604 replan
+[replan      ] T04-P0   bypass OK  tok= 3427 replan
+[replan      ] T05-P0   bypass OK  tok= 2968 replan
+Stop requested: run ended after the current episode.
+
+        episodes  success_rate  mean_tokens  llm_calls  cost_usd  mean_latency_ms
+policy                                                                           
+replan         5           1.0       3892.6          6     0.019        12517.936
+
+Success rate by perturbation:
+perturbation   P0
+policy           
+replan        1.0
+
+Success by oracle feasibility (mean = success rate, size = episodes):
+                mean     size
+feasibility feasible feasible
+policy                       
+replan           1.0        5

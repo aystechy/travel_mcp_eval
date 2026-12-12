@@ -33,6 +33,16 @@ Every run appends a `run_start` event to `logs/events.jsonl` with:
 Each episode record in `logs/runs.jsonl` repeats provider, model, dataset hash and source. Report those,
 not just the provider name.
 
+Paths in `config` (`tasks_path`, `logs_dir`, `cache_dir`, `replay_dir`, `config_path`, `latency_profile`)
+are logged relative to the project root when they lie inside it, so committed logs carry no
+machine-specific prefix; the app resolves them against the project root.
+
+**One-off edit to committed logs (2026-12-12).** Runs logged before this rule recorded those paths as
+absolute Windows paths. Before the logs were first committed, the `run_start` lines of the 16 runs then
+in `logs/` and `logs/eval/` were rewritten once to the relative form. Only those three-to-six path values
+changed; run IDs, episode records, traces and bookings were not touched. This is the only edit made to
+the logs apart from user-confirmed run deletion.
+
 ## 3. Plan-cache identity and `--reset-cache`
 
 Plan caches are files named `cache/plan_cache_<run_id>_<policy>.json`. Reusing a `--run-id` therefore

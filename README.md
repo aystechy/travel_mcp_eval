@@ -147,7 +147,7 @@ report it separately from measured time. No run contacts a real server. Method a
 | `requirements.lock` | Exact versions used for the saved results |
 | `tests/` | Offline test suite |
 | `travelenv/` | Virtual environment (created locally, not committed) |
-| `logs/` | Run output: `runs.jsonl` (one record per episode), `events.jsonl` (trace), `simulated_actions.jsonl` |
+| `logs/` | Run output: `runs.jsonl` (one record per episode), `events.jsonl` (trace), `simulated_actions.jsonl`. Committed: `logs/` holds development runs, `logs/eval/` the evaluation runs reported in the results |
 | `cache/` | Plan caches and recorded tool responses |
 
 Design rules for contributors are in `CLAUDE.md`. Exact reproduction steps are in

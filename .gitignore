@@ -3,5 +3,8 @@ __pycache__/
 .pytest_cache/
 cache/
 travelenv/
-logs/
+# run logs are committed; only the runner's per-run control files and terminal output are not
+logs/**/batch_runner.pid
+logs/**/STOP
+logs/**/batch_runner.out
 aieval/

@@ -220,9 +220,15 @@ def run_start_config(run_id: str) -> dict:
     return run_start_event(run_id).get("config") or {}
 
 
+def project_path(value: str) -> Path:
+    """A logged path; relative ones are relative to the project root (as the runner writes them)."""
+    p = Path(value)
+    return p if p.is_absolute() else ROOT / p
+
+
 def run_cache_dir(run_id: str) -> Path:
     """Plan-cache dir the run used (from its run_start event), defaulting to ./cache."""
-    return Path(run_start_config(run_id).get("cache_dir") or ROOT / "cache")
+    return project_path(run_start_config(run_id).get("cache_dir") or "cache")
 
 
 @st.dialog("Delete run", icon=":material/delete:")
@@ -990,7 +996,7 @@ def reproduce_command(cfg: dict) -> str:
     if cfg.get("max_repairs", 1) != 1:
         parts.append(f"--max-repairs {cfg['max_repairs']}")
     if cfg.get("tasks_path"):
-        p = Path(cfg["tasks_path"])
+        p = project_path(cfg["tasks_path"])
         if p.resolve() != dsets.DEFAULT_DATASET.resolve():
             shown = p.relative_to(ROOT) if p.is_relative_to(ROOT) else p
             parts.append(f'--tasks "{shown.as_posix()}"')

@@ -501,6 +501,18 @@ def test_run_label_recorded_and_normalised(tmp_path):
     assert records[0]["label"] == "my label"
     start = next(e for e in read_jsonl(tmp_path / "logs" / "events.jsonl") if e["type"] == "run_start")
     assert start["config"]["label"] == "my label"
+    # paths inside the project are logged relative to it (no machine-specific prefix); others are kept
+    assert start["config"]["tasks_path"] == "data/sample_tasks.json"
+    assert start["config"]["logs_dir"] == str(tmp_path / "logs")
+
+
+def test_portable_path():
+    from engine.batch_runner import ROOT, portable_path
+
+    assert portable_path(str(ROOT / "logs" / "eval")) == "logs/eval"
+    assert portable_path("logs/final") == "logs/final" and portable_path(None) is None
+    outside = str(Path(ROOT.anchor) / "elsewhere" / "logs")
+    assert portable_path(outside) == outside
 
 
 def test_ui_fragments_poll_only_while_a_run_is_active(tmp_path, monkeypatch):

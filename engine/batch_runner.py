@@ -78,6 +78,18 @@ class RunConfig:
     run_id: str = field(default_factory=lambda: time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6])
 
 
+PATH_FIELDS = ("tasks_path", "logs_dir", "cache_dir", "replay_dir", "config_path", "latency_profile")
+
+
+def portable_path(value: str | None) -> str | None:
+    """A path as logged: relative to the project root (POSIX) when it lies inside it, so logs carry no
+    machine-specific prefix. Paths outside the project, and relative paths, are kept as given."""
+    if not value:
+        return value
+    p = Path(value)
+    return p.relative_to(ROOT).as_posix() if p.is_absolute() and p.is_relative_to(ROOT) else str(value)
+
+
 class Pacer:
     """Waits out each call's modelled delay. ``wait_ms`` is wall time with at least one call waiting, so
     concurrent waits count once and can be subtracted from the measured time."""
@@ -397,7 +409,8 @@ async def run_benchmark(cfg: RunConfig, client: LLMClient | None = None, progres
     stopped, stop_reason, outages = False, None, 0
     records: list[dict] = []
     events.append({"ts": time.time(), "run_id": cfg.run_id, "type": "run_start",
-                   "config": {k: v for k, v in cfg.__dict__.items()}, "n_tasks": len(tasks),
+                   "config": {k: portable_path(v) if k in PATH_FIELDS else v for k, v in cfg.__dict__.items()},
+                   "n_tasks": len(tasks),
                    "dataset": dataset, "model": client.model, "latency_profile_id": latency.id if latency else None,
                    "price": prices.find(client.provider, client.model), "prices_hash": prices.file_hash()})
     async with MCPProxy(cfg.config_path, source=cfg.source,
