@@ -563,20 +563,55 @@ class UnvalidatedCommitError(RuntimeError):
     pass
 
 
+class ActionCommitError(RuntimeError):
+    """A validated plan's actions could not be committed. ``receipts`` lists the actions done before it."""
+
+    def __init__(self, message: str, receipts: list[dict]):
+        super().__init__(message)
+        self.receipts = receipts
+
+
+def _nullable(prop: dict) -> bool:
+    return prop.get("type") == "null" or any(p.get("type") == "null" for p in prop.get("anyOf", []))
+
+
+def action_arg_problems(args: dict, schema: dict | None) -> list[str]:
+    """Required arguments that are missing or null. Only what the tool itself would reject; types are left to it."""
+    if not schema:
+        return []
+    props = schema.get("properties", {})
+    problems = [f"{k} is missing" for k in schema.get("required", []) if k not in args]
+    return problems + [f"{k} is null" for k, v in args.items() if v is None and not _nullable(props.get(k, {}))]
+
+
 async def commit_actions(
     plan: Plan, task: dict, result: ExecutionResult, report: ValidationReport,
     call_tool: ToolCaller, on_event: EventHook = None, context_extra: dict | None = None,
+    schemas: dict[tuple[str, str], dict] | None = None,
 ) -> list[dict]:
+    """Run ``plan.actions``. All arguments are resolved and checked against ``schemas`` (``(server, tool)`` ->
+    input schema) before the first call, so a bad argument commits nothing. Raises ``ActionCommitError``."""
     if not (report.ok and result.ok):
         raise UnvalidatedCommitError("actions may only be committed after a passing validation")
     emit = on_event or (lambda e: None)
     ctx = {"task": task, "steps": result.step_results, "output": result.output, **(context_extra or {})}
-    receipts = []
+    resolved = []
     for action in plan.actions:
-        args = resolve(action.args, ctx)
+        try:
+            args = resolve(action.args, ctx)
+        except Exception as e:  # noqa: BLE001 - any resolution failure means the action cannot run
+            raise ActionCommitError(f"{action.id}: {type(e).__name__}: {e}", []) from e
+        if problems := action_arg_problems(args, (schemas or {}).get((action.server, action.tool))):
+            raise ActionCommitError(f"{action.id} ({action.tool}): {', '.join(problems)}", [])
+        resolved.append((action, args))
+    receipts: list[dict] = []
+    for action, args in resolved:
         s0 = time.perf_counter()
         emit({"type": "action_start", "step_id": action.id, "server": action.server, "tool": action.tool})
-        res, meta = await call_tool(action.server, action.tool, args)
+        try:
+            res, meta = await call_tool(action.server, action.tool, args)
+        except Exception as e:  # noqa: BLE001 - a tool error must not end the run; earlier receipts are kept
+            raise ActionCommitError(f"{action.id} ({action.tool}): {type(e).__name__}: {e}"[:500], receipts) from e
         rec = {"step_id": action.id, "server": action.server, "tool": action.tool, "result": res,
                "source": meta.get("source"), "latency_ms": round((time.perf_counter() - s0) * 1000, 3)}
         emit({"type": "action_end", **rec})

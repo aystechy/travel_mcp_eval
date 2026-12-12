@@ -27,7 +27,8 @@ from engine.llm_clients import LLMClient, make_client, plan_with_llm
 from engine.mcp_proxy import MCPProxy, catalog_fingerprint, live_is_configured
 from engine.perturbations import KINDS, load_dataset, perturb
 from engine.plan_cache import PlanCache
-from engine.plan_executor import ExecutionResult, Plan, commit_actions, execute_plan, validate_itinerary
+from engine.plan_executor import (ActionCommitError, ExecutionResult, Plan, commit_actions, execute_plan,
+                                  validate_itinerary)
 from engine import prices
 from engine.runctl import STOP_FILE, active_run, clear_pid_file, write_pid_file
 from engine.settings import PROVIDERS, load_dotenv, redact
@@ -128,6 +129,7 @@ class PolicyRunner:
         self.latency, self.dataset = latency, dataset or {}
         self.cfg, self.policy, self.proxy, self.client = cfg, policy, proxy, client
         self.catalog, self.fp, self.events, self.runs = catalog, fingerprint, events, runs
+        self.action_schemas = {(s, t["name"]): t.get("input_schema") or {} for s, tools in catalog.items() for t in tools}
         cache_path = Path(cfg.cache_dir) / f"plan_cache_{cfg.run_id}_{policy}.json"
         if cfg.reset_cache:
             cache_path.unlink(missing_ok=True)
@@ -292,18 +294,24 @@ class PolicyRunner:
                 final = await replan_with_repairs(budget_checked=self.policy == "budget_aware")
 
         success = bool(final and final.ok)
-        if success and final.mode == "replan" and self.policy != "replan":
-            self.cache.store(final.plan, task, self.fp)
-            emit({"type": "cache_store", "key": PlanCache.slot_key(task)})
-
         receipts: list[dict] = []
+        action_error: str | None = None
         if success and self.cfg.commit:
             self.proxy.action_context.clear()
             self.proxy.action_context.update({k: base[k] for k in ("run_id", "episode_id", "task_id", "policy",
                                                                      "perturbation")})
             rep = validate_itinerary(task, final.result.output)
-            receipts = await commit_actions(final.plan, task, final.result, rep, self.proxy.call,
-                                            on_event=lambda e: emit(e, "commit"))
+            try:
+                receipts = await commit_actions(final.plan, task, final.result, rep, self.proxy.call,
+                                                on_event=lambda e: emit(e, "commit"), schemas=self.action_schemas)
+            except ActionCommitError as e:
+                # The itinerary passed but the bookings could not be made, so the task is not done: a model failure.
+                receipts, action_error, success = e.receipts, str(e), False
+                emit({"type": "action_error", "error": action_error, "committed": len(receipts)}, "commit")
+        # Only plans whose actions also went through are cached, so a broken action is never reused.
+        if success and final.mode == "replan" and self.policy != "replan":
+            self.cache.store(final.plan, task, self.fp)
+            emit({"type": "cache_store", "key": PlanCache.slot_key(task)})
 
         res = final.result if final else None
         out = res.output if res else None
@@ -344,7 +352,9 @@ class PolicyRunner:
             # Set when the provider, not the model, ended the episode: excluded from success rates.
             "provider_error": provider_error, "llm_retries": tokens["retries"],
             "llm_retry_ms": round(tokens["retry_ms"], 3),
-            "success": success, "violations": final.violations if final else ["budget_exhausted: no plan executed"],
+            "success": success, "action_error": action_error,
+            "violations": [f"action_error: {action_error}"] if action_error
+            else final.violations if final else ["budget_exhausted: no plan executed"],
             "attempts": [{"mode": a.mode, "ok": a.ok, "violations": a.violations, "llm": a.llm,
                           "exec_ms": a.exec_ms if a.result else None,
                           "modelled_tool_ms": modelled[i] if modelled is not None else None}

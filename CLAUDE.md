@@ -38,6 +38,8 @@ by a model-free CPU executor. A deterministic validator decides whether reuse su
    `task.constraints.<key>` refs and `search_ferries` steps — never from LLM-written metadata.
 4. **Actions commit only after validation.** `plan.actions` run only when `validate_itinerary` returns no
    violations. Planning, reuse and failed episodes must never write to `simulated_actions.jsonl`.
+   All action arguments are resolved and checked against the tool schemas before the first call; an action
+   error (`action_error` in the record) fails the episode, is never cached, and never ends the run.
 5. **Perturbations are pure functions** of `(task, kind, seed)`; never mutate the input task.
 6. **`safe_eval` stays a whitelist** (numbers, arithmetic, comparisons, bool ops, ternary, whitelisted
    funcs). No attribute access, subscripts, lambdas, comprehensions or `eval`/`exec` anywhere.

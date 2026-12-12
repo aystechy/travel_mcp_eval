@@ -11,13 +11,14 @@ from pathlib import Path
 import pytest
 
 from engine.batch_runner import RunConfig, run_benchmark
+from engine.llm_clients import MockClient
 from engine.mcp_proxy import MCPProxy, ReplayMiss, replay_key
 from engine.perturbations import KINDS, load_dataset, perturb
 from engine.plan_cache import PlanCache, abstract_plan, compatibility, plan_structure
-from engine.plan_executor import (Plan, PlanError, SafeEvalError, UnvalidatedCommitError, ValidationReport,
-                                  commit_actions, execute_plan, recompute_total, render_query, safe_eval,
-                                  topo_levels, validate_itinerary)
-from engine.planner import heuristic_plan, parse_plan
+from engine.plan_executor import (ActionCommitError, Plan, PlanError, SafeEvalError, UnvalidatedCommitError,
+                                  ValidationReport, action_arg_problems, commit_actions, execute_plan,
+                                  recompute_total, render_query, safe_eval, topo_levels, validate_itinerary)
+from engine.planner import extract_task_from_prompt, heuristic_plan, parse_plan
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = load_dataset(ROOT / "data" / "sample_tasks.json")
@@ -265,6 +266,66 @@ def test_actions_only_commit_after_validation(tmp_path):
     assert recs[2]["payload"]["to"] == task["traveler"]["email"]
     assert "{{" not in recs[2]["payload"]["body"]
     assert receipts[0]["result"]["confirmation"].startswith("BK-")
+
+
+def _broken_city_plan(task: dict) -> dict:
+    """A plan that passes validation but books the hotel with ``city: null`` (seen with a hosted model)."""
+    plan = heuristic_plan(task)
+    plan["actions"][0]["args"]["city"] = {"$jp": "task.destination.name"}  # no such field -> null
+    return plan
+
+
+def test_bad_action_arguments_commit_nothing(tmp_path):
+    log = tmp_path / "actions.jsonl"
+    task = TASKS["T01"]
+
+    async def go():
+        async with MCPProxy(source="sim", replay_dir=tmp_path / "r", actions_log=log) as p:
+            schemas = {(s, t["name"]): t["input_schema"] for s, tools in (await p.catalog()).items() for t in tools}
+            plan = Plan.model_validate(_broken_city_plan(task))
+            res = await execute_plan(plan, task, p.call)
+            rep = validate_itinerary(task, res.output)
+            assert rep.ok, rep.violations  # the itinerary itself is fine
+            with pytest.raises(ActionCommitError, match="city is null") as bad:
+                await commit_actions(plan, task, res, rep, p.call, schemas=schemas)
+            assert bad.value.receipts == []
+
+            # a tool error after the checks keeps the receipts of the actions already done
+            async def fail_on_calendar(server, tool, args):
+                if tool == "create_calendar_event":
+                    raise RuntimeError("calendar down")
+                return await p.call(server, tool, args)
+            good = Plan.model_validate(heuristic_plan(task))
+            with pytest.raises(ActionCommitError, match="calendar down") as err:
+                await commit_actions(good, task, res, rep, fail_on_calendar, schemas=schemas)
+            return err.value.receipts
+
+    receipts = run(go())
+    assert [r["tool"] for r in receipts] == ["book_hotel"]
+    assert [r["kind"] for r in read_jsonl(log)] == ["booking"]  # nothing from the broken-city plan
+    assert action_arg_problems({"total_price": None, "city": "X"}, {
+        "properties": {"total_price": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "city": {"type": "string"}},
+        "required": ["city", "guests"]}) == ["guests is missing"]  # optional null is fine
+
+
+def test_action_error_fails_the_episode_without_ending_the_run(tmp_path):
+    class BrokenActions(MockClient):
+        async def _raw(self, system, user):
+            text = json.dumps(_broken_city_plan(extract_task_from_prompt(user)))
+            return text, 100, 100
+
+    records = run(run_benchmark(_cfg(tmp_path, policies=("replan", "cache"), task_ids=("T01",),
+                                     perturbations=("P0", "P1")), client=BrokenActions()))
+    assert len(records) == 4  # the run carried on past every failed commit
+    for r in records:
+        assert not r["success"] and r["actions"] == []
+        assert "city is null" in r["action_error"] and r["violations"][0].startswith("action_error:")
+    assert all(r["cache_status"] == "miss" for r in records if r["policy"] == "cache")  # never cached
+    logs = tmp_path / "logs"
+    events = read_jsonl(logs / "events.jsonl")
+    assert not any(e["type"] == "cache_store" for e in events)
+    assert [e["type"] for e in events if e["type"] == "run_end"] == ["run_end"]
+    assert not (logs / "simulated_actions.jsonl").exists() or not read_jsonl(logs / "simulated_actions.jsonl")
 
 
 # ------------------------------------------------------------------------------ end-to-end
