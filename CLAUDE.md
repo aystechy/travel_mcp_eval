@@ -71,8 +71,8 @@ by a model-free CPU executor. A deterministic validator decides whether reuse su
   on failed validation re-plan only if `remaining_budget ≥ EMA(replan tokens)`; else degrade.
 
 ## Commands
-Run everything inside the `aieval` venv (git-ignored): `.\aieval\Scripts\Activate.ps1`, or call
-`aieval/bin/python` directly on macOS/Linux.
+Run everything inside the `travelenv` venv (git-ignored): `.\travelenv\Scripts\Activate.ps1`, or call
+`travelenv/bin/python` directly on macOS/Linux.
 ```bash
 python -m pip install -r requirements.txt          # ranges; `requirements.lock` pins the tested versions
 python -m pytest -q tests/                         # full verification suite (offline, sim only)
