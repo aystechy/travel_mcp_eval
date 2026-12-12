@@ -365,14 +365,14 @@ with st.sidebar.expander("Launch benchmark run", expanded=not run_ids):
         limit = st.number_input("Tasks limit (0 = all)", 0, n_tasks, 0, key=f"limit_{ds_name}_{n_tasks}")
         task_ids = [t["id"] for t in ds_data["tasks"]]
         held_out = False
-        if LOG_MODE == "Evaluation" and any(t in DEV_TASKS for t in task_ids):
+        if LOG_MODE == "Eval" and any(t in DEV_TASKS for t in task_ids):
             held_out = st.toggle(f"Held-out tasks only (skip {', '.join(DEV_TASKS)})", value=True, key="launch_held_out",
                                  help="The planner prompt was tuned on these tasks, so evaluation results leave them out.")
             if held_out:
                 task_ids = [t for t in task_ids if t not in DEV_TASKS][: limit or None]
                 st.caption(f"Tasks {task_ids[0]}–{task_ids[-1]} ({len(task_ids)})" if task_ids else "No tasks left.")
         st.caption(f"Logs go to `{logs_dir.relative_to(ROOT).as_posix() if logs_dir.is_relative_to(ROOT) else logs_dir}`"
-                   + (" (evaluation results)." if LOG_MODE == "Evaluation" else "."))
+                   + (" (evaluation results)." if LOG_MODE == "Eval" else "."))
         ep_budget = st.number_input("Episode token budget (0 = off)", 0, 200000, 12000, step=500)
         run_budget = st.number_input("Run token budget (0 = off)", 0, 10_000_000, 0, step=1000)
         run_label = st.text_input("Description (optional)", max_chars=80, placeholder="e.g. qwen 7b, tight budget")
