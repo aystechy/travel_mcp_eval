@@ -164,7 +164,5 @@ Design rules for contributors are in `CLAUDE.md`. Exact reproduction steps are i
 - Flight and ferry times are not validated, so same-day connections may be unrealistic.
 - The `mock` planner is not an LLM: its token counts are estimates and its latency is near zero.
 - Costs are estimates from `config/llm_prices.csv` (sources and dates in the file); recheck before reporting cost.
-- **OpenRouter free models are rate-limited.** Daily request caps make a full 180-episode run impractical on the
-  free tier; use small runs and report the model, date and provider limits with the results.
 - Bookings, calendar events and emails are simulated; nothing is booked or sent.
 - One seed per run, and the default set has only 10 tasks; use `tasks_100` and several seeds before drawing conclusions.
