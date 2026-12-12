@@ -162,6 +162,13 @@ def test_openrouter_request_and_zero_cost(monkeypatch):
     assert seen["max_tokens"] == 8192 and seen["response_format"] == {"type": "json_object"}
     assert r.text == "{}" and r.total_tokens == 1100 and r.cached_tokens == 250
     assert r.cost_usd == 0.0 and r.cost_uncached_usd == 0.0
+    assert seen["extra_body"] is None  # other models keep their default reasoning
+
+    # DeepSeek runs with reasoning off, as with the direct DeepSeek client
+    seen.clear()
+    monkeypatch.setenv("OPENROUTER_MODEL", "deepseek/deepseek-v4-pro")
+    complete("openrouter", None)
+    assert seen["model"] == "deepseek/deepseek-v4-pro" and seen["extra_body"] == {"reasoning": {"effort": "none"}}
 
 
 def test_openrouter_settings_and_connection(monkeypatch):

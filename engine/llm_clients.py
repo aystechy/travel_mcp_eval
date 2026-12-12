@@ -221,7 +221,10 @@ class MistralClient(LLMClient):
 
 
 class OpenRouterClient(LLMClient):
-    """OpenAI-compatible. Default model is a zero-price ``:free`` model (daily request limits apply)."""
+    """OpenAI-compatible. Default model is a zero-price ``:free`` model (daily request limits apply).
+
+    DeepSeek models run with reasoning off, as in ``DeepSeekClient``: on by default, it can use the whole
+    ``max_tokens`` and return an empty plan. Other models keep their default (some cannot turn it off)."""
     provider = "openrouter"
 
     async def _raw(self, system: str, user: str) -> tuple:
@@ -230,6 +233,7 @@ class OpenRouterClient(LLMClient):
                              default_headers={"X-Title": "travel-mcp-eval"}, timeout=self.timeout, max_retries=0)
         r = await client.chat.completions.create(
             model=self.model, temperature=0, max_tokens=8192, response_format={"type": "json_object"},
+            extra_body={"reasoning": {"effort": "none"}} if self.model.startswith("deepseek/") else None,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
         return r.choices[0].message.content or "", *_openai_usage(r.usage)
 
