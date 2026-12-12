@@ -20,8 +20,8 @@ HEAD = "provider,model,input,cached_input,cache_write,output,max_prompt_tokens,c
 def test_every_row_is_sourced_and_default_models_are_listed():
     table = load_prices()
     for (provider, _), r in table.items():
-        if provider == "openrouter":  # free variants: listed so cost is 0, not unknown
-            assert (r["model"].endswith(":free") or r["model"] == "openrouter/free")
+        if provider == "openrouter" and (r["model"].endswith(":free") or r["model"] == "openrouter/free"):
+            # free variants: listed so cost is 0, not unknown; paid OpenRouter rows take the checks below
             assert r["input"] == 0 and r["output"] == 0
             assert r["source_url"].startswith("https://") and r["checked_on"]
             continue
@@ -44,6 +44,7 @@ def test_price_arithmetic_and_unknown_models():
     assert price("anthropic", "claude-haiku-5-5", 100_001, 0) is None
     assert price("ollama", "anything", 10, 10) == 0.0 and price("mock", "heuristic-v1", 1_000_000, 0) == 3.0
     assert price("openrouter", "google/gemma-4-31b-it:free", 100_000, 100_000) == 0.0
+    assert price("openrouter", "anthropic/claude-sonnet-5.5", 1_000_000, 1_000_000) == 12.0
     assert price("openrouter", "google/gemma-4-31b-it", 10, 10) is None  # the paid name is a different model
 
 

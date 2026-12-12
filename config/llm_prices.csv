@@ -81,3 +81,6 @@ openrouter,nvidia/nemotron-3.5-super-vl:free,0,,,0,1000000,Free variant; daily r
 openrouter,openrouter/free,0,,,0,200000,Vendor-neutral router; non-reproducible (do not use for benchmark runs),https://openrouter.ai/api/v1/models,2026-11-30
 openrouter,particle-ai/particle-1:free,0,,,0,1048576,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
 openrouter,recursive/flint-v1.0:free,0,,,0,262144,Free variant; daily request limits,https://openrouter.ai/api/v1/models,2026-11-30
+openrouter,anthropic/claude-sonnet-5.5,2,0.1,2.5,10,1000000,Paid; OpenRouter list price (same as direct),https://openrouter.ai/api/v1/models,2026-12-12
+openrouter,openai/gpt-6.2-sol,2,0.1,2.5,10,1050000,Paid; OpenRouter list price (same as direct),https://openrouter.ai/api/v1/models,2026-12-12
+openrouter,deepseek/deepseek-v4-pro,0.89,0.2,,1.5069,1048576,Paid; OpenRouter list price (differs from direct; depends on serving host),https://openrouter.ai/api/v1/models,2026-12-12
