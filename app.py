@@ -124,7 +124,25 @@ def last_run_end(path: Path, tail_bytes: int = 65536) -> dict | None:
 
 # ----------------------------------------------------------------------------- sidebar
 st.sidebar.title("Reuse or Replan?")
-logs_dir = Path(st.sidebar.text_input("Logs directory", str(ROOT / "logs"), key="logs_dir"))
+# Development runs (prompt tuning, pilots) and evaluation runs (reported results) live in separate log folders.
+LOG_FOLDERS = {"Dev": ROOT / "logs", "Eval": ROOT / "logs" / "eval"}
+# Tasks the planner prompt was tuned on; evaluation runs leave them out by default (see draft.md, section A).
+DEV_TASKS = ("T001", "T002")
+if "log_mode" not in st.session_state:  # a preset logs_dir (e.g. from tests) means a custom folder
+    st.session_state["log_mode"] = "Custom" if "logs_dir" in st.session_state else "Dev"
+LOG_MODE = st.sidebar.segmented_control(
+    "Logs", [*LOG_FOLDERS, "Custom"], key="log_mode", required=True,
+    help="Development: prompt tuning and pilots (`logs/`). Evaluation: reported results (`logs/eval/`). "
+         "Runs started here are written to the selected folder.")
+if LOG_MODE == "Custom":
+    logs_dir = Path(st.sidebar.text_input("Logs directory", str(ROOT / "logs"), key="logs_dir"))
+else:
+    logs_dir = LOG_FOLDERS[LOG_MODE]
+    st.sidebar.caption(f"Folder `{logs_dir.relative_to(ROOT).as_posix()}`")
+if LOG_MODE == "Eval":
+    st.sidebar.badge("Evaluation results", icon=":material/verified:", color="green")
+if LOG_MODE == "Dev":
+    st.sidebar.badge("Development Test results", icon=":material/verified:", color="grey")
 EVENTS, RUNS, ACTIONS = logs_dir / "events.jsonl", logs_dir / "runs.jsonl", logs_dir / "simulated_actions.jsonl"
 
 runs_df = load_runs(str(RUNS), mtime(RUNS))
@@ -282,6 +300,7 @@ with st.sidebar.expander("Launch benchmark run", expanded=not run_ids):
             st.rerun()  # the run just ended: full rerun shows the final state and stops all timers
         if st.button("Start run", type="primary", icon=":material/play_arrow:",
                      disabled=running or not can_start):
+            logs_dir.mkdir(parents=True, exist_ok=True)  # e.g. logs/eval before its first run
             (logs_dir / STOP_FILE).unlink(missing_ok=True)
             log = (logs_dir / "batch_runner.out").open("w", encoding="utf-8")
             # Session-only settings reach the runner through its environment, never the command line.
@@ -344,6 +363,16 @@ with st.sidebar.expander("Launch benchmark run", expanded=not run_ids):
         policies = st.multiselect("Policies", POLICIES, default=POLICIES)
         perts = st.multiselect("Perturbations", PERTS, default=PERTS)
         limit = st.number_input("Tasks limit (0 = all)", 0, n_tasks, 0, key=f"limit_{ds_name}_{n_tasks}")
+        task_ids = [t["id"] for t in ds_data["tasks"]]
+        held_out = False
+        if LOG_MODE == "Evaluation" and any(t in DEV_TASKS for t in task_ids):
+            held_out = st.toggle(f"Held-out tasks only (skip {', '.join(DEV_TASKS)})", value=True, key="launch_held_out",
+                                 help="The planner prompt was tuned on these tasks, so evaluation results leave them out.")
+            if held_out:
+                task_ids = [t for t in task_ids if t not in DEV_TASKS][: limit or None]
+                st.caption(f"Tasks {task_ids[0]}–{task_ids[-1]} ({len(task_ids)})" if task_ids else "No tasks left.")
+        st.caption(f"Logs go to `{logs_dir.relative_to(ROOT).as_posix() if logs_dir.is_relative_to(ROOT) else logs_dir}`"
+                   + (" (evaluation results)." if LOG_MODE == "Evaluation" else "."))
         ep_budget = st.number_input("Episode token budget (0 = off)", 0, 200000, 12000, step=500)
         run_budget = st.number_input("Run token budget (0 = off)", 0, 10_000_000, 0, step=1000)
         run_label = st.text_input("Description (optional)", max_chars=80, placeholder="e.g. qwen 7b, tight budget")
@@ -351,13 +380,14 @@ with st.sidebar.expander("Launch benchmark run", expanded=not run_ids):
                "--policies", ",".join(policies), "--perturbations", ",".join(perts),
                "--episode-token-budget", str(ep_budget), "--run-token-budget", str(run_budget),
                "--logs-dir", str(logs_dir)] \
-            + (["--tasks", str(ds_path)] if ds_path != dsets.DEFAULT_DATASET else []) + (["--tasks-limit", str(limit)] if limit else []) \
+            + (["--tasks", str(ds_path)] if ds_path != dsets.DEFAULT_DATASET else []) \
+            + (["--task-ids", ",".join(task_ids)] if held_out else (["--tasks-limit", str(limit)] if limit else [])) \
             + (["--label", run_label.strip()] if run_label.strip() else []) + (["--pace"] if pace else [])
         if pace:
             n_eps = (limit or n_tasks) * len(policies) * len(perts)
             st.caption(f"Up to {n_eps:,} episodes; waiting adds roughly {max(1, round(n_eps * 14 / 60)):,} minutes "
                        "(about 14 s per episode; more if plans are repaired).")
-        run_controls(cmd, bool(policies and perts))
+        run_controls(cmd, bool(policies and perts and (task_ids or not held_out)))
 
     launch_form()
 

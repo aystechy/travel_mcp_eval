@@ -117,6 +117,11 @@ calendar events and emails; **Episode inspector** shows one episode's plan, outp
 **Dataset** selects and edits the tasks for the next run (edits are saved as copies); **Settings** holds
 model names and API keys.
 
+**Logs** (sidebar) picks the log folder the app reads and new runs write to: **Development** (`logs/`) for
+prompt tuning and pilots, **Evaluation** (`logs/eval/`) for reported results, or **Custom** for any other
+folder. In Evaluation, a run skips the tasks the prompt was tuned on (T001, T002) by default, so reported
+results come from held-out tasks.
+
 ## Limitations
 
 - **Simulated tool data by default.** Six deterministic simulators stand in for the travel MCP
