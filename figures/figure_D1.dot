@@ -1,0 +1,39 @@
+// Figure D1. Episode vs feasibility oracle (same content as the Mermaid block in draft.md, Appendix D).
+digraph D1 {
+  rankdir=LR; compound=true;
+  graph [fontname="Helvetica", fontsize=12, nodesep=0.35, ranksep=0.55, pad=0.2];
+  node  [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#ffffff", color="#555555"];
+  edge  [fontname="Helvetica", fontsize=9, color="#555555"];
+
+  T     [label="Perturbed task\n(P0–P5)", fillcolor="#f2f2f2"];
+  TOOLS [label="Simulated MCP tools\n(deterministic)", fillcolor="#f2f2f2"];
+
+  subgraph cluster_ep {
+    label="Episode: what is measured"; style="rounded,filled"; fillcolor="#e3eef9"; color="#4f81bd";
+    POL  [label="Policy\nreplan · cache · budget_aware"];
+    PLAN [label="Plan\nLLM-written or reused from cache"];
+    EXEC [label="Model-free executor"];
+    POL -> PLAN -> EXEC;
+  }
+
+  subgraph cluster_or {
+    label="Oracle: label only, no LLM"; style="rounded,filled"; fillcolor="#e8f5e9"; color="#2e7d32";
+    CHEAP [label="Cheapest eligible option per part\nflights · hotel · ferries · experience · transfer"];
+  }
+
+  VAL  [label="Same deterministic validator", shape=hexagon, style=filled, fillcolor="#fff2cc", color="#bf9000"];
+  SUCC [label="success"];
+  FEAS [label="feasible / infeasible"];
+  REP  [label="Report: success on feasible tasks;\ntokens and bookings on infeasible ones", fillcolor="#f2f2f2"];
+
+  T -> TOOLS;
+  T -> POL;
+  TOOLS -> EXEC;
+  TOOLS -> CHEAP;
+  EXEC  -> VAL [label="itinerary"];
+  CHEAP -> VAL [label="cheapest valid itinerary"];
+  VAL -> SUCC  [label="episode passes?"];
+  VAL -> FEAS  [label="oracle itinerary passes?"];
+  SUCC -> REP;
+  FEAS -> REP;
+}

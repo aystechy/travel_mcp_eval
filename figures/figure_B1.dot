@@ -1,0 +1,38 @@
+// Figure B1. Where each component runs (same content as the Mermaid block in draft.md, section B2).
+digraph B1 {
+  rankdir=LR; compound=true; newrank=true;
+  graph [fontname="Helvetica", fontsize=12, nodesep=0.5, ranksep=0.55, pad=0.2];
+  node  [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#ffffff", color="#555555"];
+  edge  [fontname="Helvetica", fontsize=9, color="#555555"];
+
+  TASK [label="Perturbed task", fillcolor="#f2f2f2"];
+
+  subgraph cluster_gpu {
+    label="GPU (Ollama) or provider API"; labelloc=b; style="rounded,filled"; fillcolor="#fde9d9"; color="#c0504d";
+    LLM [label="LLM planner\nwrites a JSON plan"];
+  }
+
+  subgraph cluster_cpu {
+    label="CPU (Python, model-free)"; labelloc=t; style="rounded,filled"; fillcolor="#e3eef9"; color="#4f81bd";
+    CACHE [label="Plan cache\nabstract · match · reuse"];
+    EXEC  [label="Plan executor"];
+    TOOLS [label="Simulated MCP tools"];
+    ORA   [label="Feasibility oracle"];
+    VAL   [label="Validator"];
+  }
+
+  { rank=same; LLM; CACHE; }
+  { rank=same; EXEC; TOOLS; }
+
+  TASK  -> CACHE;
+  CACHE -> LLM   [xlabel="miss / stale"];
+  LLM   -> EXEC  [label="new plan"];
+  CACHE -> EXEC  [label="hit: 0 tokens", color="#2e7d32", fontcolor="#2e7d32", penwidth=1.6];
+  EXEC  -> TOOLS [dir=both];
+  EXEC  -> VAL;
+  TOOLS -> ORA;
+  ORA   -> VAL;
+  VAL   -> CACHE [taillabel="passed:\nstore plan", labeldistance=4, labelangle=-25, constraint=false];
+  LLM   -> EXEC  [lhead=cluster_cpu, style=dashed, color="#c0504d", fontcolor="#c0504d",
+                  label="if VRAM is short,\nOllama offloads\nlayers to CPU"];
+}
