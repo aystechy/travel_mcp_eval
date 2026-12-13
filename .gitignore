@@ -8,3 +8,8 @@ logs/**/batch_runner.pid
 logs/**/STOP
 logs/**/batch_runner.out
 aieval/
+__pycache__/
+.pytest_cache
+context.md
+dataset_audit_template.md
+draft.md
