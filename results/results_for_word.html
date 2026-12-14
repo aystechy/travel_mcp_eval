@@ -1,0 +1,55 @@
+<html><head><meta charset='utf-8'><style>
+body{font-family:'Times New Roman',serif;font-size:9pt}
+table{border-collapse:collapse;margin:6px 0}
+th,td{border-top:1px solid #000;border-bottom:1px solid #000;padding:2px 8px;font-size:8.5pt}
+th{font-weight:bold}
+.cap{font-size:8pt;margin:3px 0 14px;color:#222}
+img{max-width:100%}
+h2{font-size:11pt;margin:18px 0 4px}
+</style></head><body>
+<h2>Results tables</h2>
+<table>
+<tr><th>Model</th><th>replan</th><th>cache</th><th>budget_aware</th></tr>
+<tr><td>gemma4:26b (local)</td><td>59.3 (46–71)</td><td>70.4 (57–81)</td><td>81.5 (69–90)</td></tr>
+<tr><td>GPT-6.2</td><td>100.0 (93–100)</td><td>100.0 (93–100)</td><td>98.1 (90–100)</td></tr>
+<tr><td>DeepSeek V4 Pro</td><td>90.7 (80–96)</td><td>98.1 (90–100)</td><td>96.3 (87–99)</td></tr>
+<tr><td>Sonnet 5.5</td><td>100.0 (93–100)</td><td>100.0 (93–100)</td><td>100.0 (93–100)</td></tr>
+</table>
+<div class='cap'>Table 1. Feasible-only success rate (%) by model and policy, with 95% Wilson confidence intervals in parentheses (n = 54 feasible variants per cell).</div>
+<table>
+<tr><th>Policy</th><th>Episodes</th><th>Tokens</th><th>Cost (USD, hosted)</th><th>Latency (s)</th><th>CPU-only (%)</th></tr>
+<tr><td>replan</td><td>240</td><td>5130</td><td>0.0199</td><td>23.1</td><td>0.0</td></tr>
+<tr><td>cache</td><td>240</td><td>1986</td><td>0.0066</td><td>9.9</td><td>67.5</td></tr>
+<tr><td>budget_aware</td><td>240</td><td>2299</td><td>0.0081</td><td>11.6</td><td>62.5</td></tr>
+</table>
+<div class='cap'>Table 2. Mean tokens, cost, wall-clock and CPU-only share per policy across 240 episodes (four models pooled). Cost is per episode over the three hosted models; the local model has $0 API cost.</div>
+<table>
+<tr><th>Pert.</th><th>n</th><th>hit</th><th>reuse ok</th><th>stale</th><th>miss</th><th>cache succ (%)</th><th>replan succ (%)</th></tr>
+<tr><td>P1</td><td>80</td><td>69</td><td>69</td><td>5</td><td>6</td><td>96</td><td>88</td></tr>
+<tr><td>P2</td><td>80</td><td>77</td><td>77</td><td>0</td><td>3</td><td>96</td><td>92</td></tr>
+<tr><td>P3</td><td>64</td><td>47</td><td>44</td><td>1</td><td>16</td><td>92</td><td>84</td></tr>
+<tr><td>P4</td><td>64</td><td>62</td><td>62</td><td>0</td><td>2</td><td>97</td><td>75</td></tr>
+<tr><td>P5</td><td>64</td><td>17</td><td>17</td><td>45</td><td>2</td><td>89</td><td>88</td></tr>
+</table>
+<div class='cap'>Table 3. Reuse outcomes for the cache and budget-aware policies on feasible variants, by perturbation, compared with replan.</div>
+<table>
+<tr><th>Violation</th><th>Feasible failures</th></tr>
+<tr><td>execution_error</td><td>39</td></tr>
+<tr><td>total_mismatch</td><td>11</td></tr>
+<tr><td>plan_parse_error</td><td>3</td></tr>
+<tr><td>hotel_city</td><td>2</td></tr>
+<tr><td>hotel_dates</td><td>2</td></tr>
+<tr><td>max_transfer_minutes</td><td>2</td></tr>
+<tr><td>action_error</td><td>1</td></tr>
+</table>
+<div class='cap'>Table 4. Failure taxonomy for the 57 feasible failures (of 648) by violation type.</div>
+<h2>Figures</h2>
+<div class='cap'>Figure 1. Feasible-only success by perturbation and policy, per model.</div>
+<img src='fig1_success_by_perturbation.png'>
+<div class='cap'>Figure 2. Mean cost vs feasible success (hosted models only).</div>
+<img src='fig2_cost_vs_success.png'>
+<div class='cap'>Figure 2b (optional). Mean tokens vs feasible success (all four models).</div>
+<img src='fig2b_tokens_vs_success.png'>
+<div class='cap'>Figure 3. Cache lookup outcomes by perturbation.</div>
+<img src='fig3_cache_outcomes.png'>
+</body></html>
