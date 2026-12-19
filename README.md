@@ -1,5 +1,7 @@
 # Reuse or Replan? (`travel_mcp_eval`)
 
+App link: https://travelperturbench.streamlit.app
+
 A research benchmark for MCP travel agents. It asks whether a plan an LLM has already written can be
 cached and re-executed on a changed task, cutting LLM cost without losing task success.
 
@@ -21,7 +23,7 @@ Requires **Python 3.11+**. No API keys are needed to run the offline benchmark.
 
 ### 1. Create and activate a virtual environment
 
-Choose any name you like for your virtual environment (the examples below use `myenv`; `travelenv/` and `aieval/` are already ignored in `.gitignore`).
+Choose any name you like for your virtual environment (the examples below use `myenv`).
 
 **macOS / Linux:**
 ```bash
